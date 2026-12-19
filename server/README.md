@@ -72,6 +72,16 @@ Services will be available at:
 - Game backend: `http://localhost:5000`
 - Classifier: `http://localhost:5001`
 
+After editing backend code, rebuild its image from the `knotlink/` directory:
+
+```bash
+docker compose up -d --build --no-deps game-backend
+```
+
+The container copies source files at build time. Restarting an existing
+container does not load local code changes. A 404 from `/api/board/random`
+after adding generation means the running backend may still use an older image.
+
 ### Local Development
 
 1. **Create virtual environment:**
@@ -107,6 +117,46 @@ Response:
   "active_games": 2
 }
 ```
+
+### Generate a Random Starting Board
+
+```http
+POST /api/board/random
+Content-Type: application/json
+
+{"size": 10, "crossings": 8}
+```
+
+Returns `board` (a square 2D array), `rows`, `cols`, `unresolved_count`,
+and `num_components: 1`. Crossing tiles use `-1`; the client displays them
+as tile `11`. Other tiles, including paired curves `7` and `8`, are preserved.
+Generation previews a board without creating or changing a game session.
+Use the returned board with `/api/game/new` to start playing.
+
+Size defaults to 5 and supports integers from 4 through 10. Crossings default
+to 3 and must be from 1 through `min(22, (size - 2)^2)`. This upper bound does
+not guarantee that every combination is achievable. Invalid options return
+HTTP 400. Generation stops after 20,000 attempts or 3 seconds and returns
+HTTP 422 with a retry suggestion when no matching board is found.
+
+`random_board.py` adapts the tile-by-tile generation method from the
+`knot_mosaics` repository to ordinary Python; it needs no new dependencies
+or changes to the SageMath service. It checks both edge compatibility and
+strand connectivity, so crossings do not merge separate components merely
+because their tiles touch. Sampling is not uniform over all possible boards.
+
+In Game setup, choose **Grid size** and **Crossings**, then click
+**Generate random board**. Inspect the preview, regenerate if desired, and
+click **Start game**. Failed generation keeps the previous preview.
+
+Run the generator and API tests from the repository root:
+
+```bash
+.venv/bin/python -m unittest discover -s server -p 'test_*.py'
+```
+
+The tests use Flask's test client and mock database initialization; MongoDB
+and the SageMath classifier do not need to be running.
 
 ### Create New Game
 ```bash

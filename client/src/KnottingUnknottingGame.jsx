@@ -43,9 +43,37 @@ function KnottingUnknottingGame() {
     const [winner, setWinner] = useState(null);
     const [loading, setLoading] = useState(false);
     const [error, setError] = useState(null);
+    const [randomSize, setRandomSize] = useState(5);
+    const [randomCrossings, setRandomCrossings] = useState(3);
+    const [generating, setGenerating] = useState(false);
+    const [notice, setNotice] = useState("");
     const customTrigger = useRef(null);
     const gameBegan = Boolean(gameId);
     const remaining = board.filter(tile => tile === 11).length;
+    const busy = loading || generating;
+    const maxRandomCrossings = Math.min(22, (randomSize - 2) ** 2);
+
+    const generateRandomBoard = async () => {
+        if (gameBegan || busy) return;
+        setGenerating(true);
+        setError(null);
+        setNotice("");
+        try {
+            const result = await GameAPI.generateRandomBoard(randomSize, randomCrossings);
+            setBoard(result.board.flat().map(tile => tile === -1 ? 11 : tile));
+            setRows(result.rows);
+            setCols(result.cols);
+            setPendingMove(null);
+            setHistory([]);
+            setNotice(`Generated a ${result.rows} × ${result.cols} board with ${result.unresolved_count} unresolved crossings. Start the game when ready.`);
+        } catch (err) {
+            setError(err.name === "TimeoutError"
+                ? "Board generation timed out. Try again or choose fewer crossings."
+                : `Failed to generate board: ${err.message}`);
+        } finally {
+            setGenerating(false);
+        }
+    };
 
     const classify = async id => {
         const result = await GameAPI.classifyBoard(id);
@@ -54,6 +82,8 @@ function KnottingUnknottingGame() {
     };
 
     const startGame = async () => {
+        if (busy) return;
+        setNotice("");
         setLoading(true);
         setError(null);
         try {
@@ -108,6 +138,7 @@ function KnottingUnknottingGame() {
             setRows(5);
             setCols(5);
             setBoard(DEFAULT_BOARD);
+            setNotice("");
         } catch (err) {
             setError(`Failed to reset game: ${err.message}`);
         } finally {
@@ -130,6 +161,7 @@ function KnottingUnknottingGame() {
         setCols(nextCols);
         setPendingMove(null);
         setError(null);
+        setNotice("");
         closeCustom();
     };
 
@@ -149,7 +181,30 @@ function KnottingUnknottingGame() {
                     <span className="match-label">{gameBegan ? "Current diagram" : "Starting diagram"}</span>
                     <div className="match-board-details"><strong>{rows} × {cols} mosaic</strong><span>{remaining} unresolved crossings</span></div>
                 </div>
-                <fieldset className="match-section" disabled={gameBegan || loading}>
+                {!gameBegan && <fieldset className="match-section match-random" disabled={busy}>
+                    <legend className="match-label">Random board</legend>
+                    <div className="match-random-fields">
+                        <label htmlFor="random-grid-size">Grid size
+                            <select id="random-grid-size" value={randomSize} onChange={event => {
+                                const size = Number(event.target.value);
+                                setRandomSize(size);
+                                setRandomCrossings(value => Math.min(value, 22, (size - 2) ** 2));
+                            }}>
+                                {[4, 5, 6, 7, 8, 9, 10].map(size => <option key={size} value={size}>{size} × {size}</option>)}
+                            </select>
+                        </label>
+                        <label htmlFor="random-crossings">Crossings
+                            <select id="random-crossings" value={randomCrossings} onChange={event => setRandomCrossings(Number(event.target.value))}>
+                                {Array.from({ length: maxRandomCrossings }, (_, i) => i + 1).map(count => <option key={count} value={count}>{count}</option>)}
+                            </select>
+                        </label>
+                    </div>
+                    <button className="match-button" onClick={generateRandomBoard} disabled={busy}>
+                        {generating ? "Generating…" : "Generate random board"}
+                    </button>
+                    <p className="match-generation-notice" role="status">{generating ? "Generating your random board…" : notice}</p>
+                </fieldset>}
+                <fieldset className="match-section" disabled={gameBegan || busy}>
                     <legend className="match-label">Who goes first?</legend>
                     <div className="match-choices">
                         {["unknotter", "knotter"].map(player => <button key={player} type="button" aria-pressed={firstPlayer === player}
@@ -158,8 +213,8 @@ function KnottingUnknottingGame() {
                 </fieldset>
                 <div className="match-section match-setup-actions">
                     {!gameBegan ? <>
-                        <button className="match-button match-primary" onClick={startGame} disabled={loading}>{loading ? "Starting…" : "▷ Start game"}</button>
-                        <button ref={customTrigger} className="match-button" onClick={() => setLoadBoard(true)} disabled={loading}>Load custom board</button>
+                        <button className="match-button match-primary" onClick={startGame} disabled={busy}>{loading ? "Starting…" : "▷ Start game"}</button>
+                        <button ref={customTrigger} className="match-button" onClick={() => setLoadBoard(true)} disabled={busy}>Load custom board</button>
                     </> : <>
                         <span className="match-session"><span />{gameOver ? "Match complete" : "Local two-player match"}</span>
                         <button className="match-button" onClick={resetGame} disabled={loading}>{gameOver ? "Play again" : "Reset game"}</button>

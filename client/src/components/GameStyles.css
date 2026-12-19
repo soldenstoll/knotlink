@@ -147,3 +147,10 @@ fieldset.match-section { padding-top:10px; }
 @media (prefers-reduced-motion:reduce) {
  .knot-match *, .match-dialog * { transition:none !important; }
 }
+
+.match-random-fields { display:grid; grid-template-columns:1fr 1fr; gap:10px; clear:both; }
+.match-random-fields label { display:grid; gap:6px; min-width:0; font-size:.8rem; color:#43594e; }
+.match-random-fields select { width:100%; min-height:44px; padding:8px; border:1px solid var(--match-edge); border-radius:8px; background:var(--match-inset); color:var(--color-forest-900); }
+.match-random > .match-button { width:100%; margin-top:12px; }
+.match-random-help, .match-generation-notice { font-size:.75rem; color:#4e655b; line-height:1.6; margin-top:10px; }
+.match-generation-notice:empty { margin:0; }

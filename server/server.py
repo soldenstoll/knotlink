@@ -10,6 +10,7 @@ from flask import Flask, request, jsonify
 from flask_cors import CORS
 from game_state import GameState, Player, create_game
 from database import init_db, save_game_result
+from random_board import generate_board, GenerationExhausted
 from typing import Dict
 import uuid
 import requests
@@ -26,6 +27,29 @@ except Exception as e:
 
 active_games: Dict[str, GameState] = {}
 CLASSIFIER_URL = os.environ.get('CLASSIFIER_URL', 'http://localhost:5001/api/classify')
+
+@app.route('/api/board/random', methods=['POST'])
+def random_board():
+    """Preview a single-component shadow without creating a game session."""
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict):
+        return jsonify({"error": "Send a JSON object with size and crossings."}), 400
+    try:
+        size = data.get('size', 5)
+        crossings = data.get('crossings', 3)
+        board = generate_board(size, crossings)
+        return jsonify({
+            "board": board,
+            "rows": size,
+            "cols": size,
+            "unresolved_count": crossings,
+            "num_components": 1,
+        }), 200
+    except ValueError as e:
+        return jsonify({"error": str(e)}), 400
+    except GenerationExhausted as e:
+        return jsonify({"error": str(e)}), 422
+
 
 @app.route('/api/game/new', methods=['POST'])
 def new_game():

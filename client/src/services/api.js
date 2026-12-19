@@ -5,6 +5,20 @@ const API_BASE_URL = import.meta.env.VITE_API_URL || 'http://localhost:5000/api'
  * API service for communicating with the game backend
  */
 class GameAPI {
+  async generateRandomBoard(size, crossings) {
+    const response = await fetch(`${API_BASE_URL}/board/random`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ size, crossings }),
+      signal: AbortSignal.timeout(10000),
+    });
+    if (!response.ok) {
+      const error = await response.json();
+      throw new Error(error.error || 'Failed to generate a random board');
+    }
+    return response.json();
+  }
+
   /**
    * Create a new game
    * @param {number[][]} board - Initial board configuration
