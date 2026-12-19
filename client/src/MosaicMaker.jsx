@@ -23,7 +23,7 @@ function MosaicMaker() {
 
   const panel = (
     <>
-      <Panel title='Board'>
+      <Panel title='Board setup' symbol='☷'>
         <div className='grid grid-cols-2 gap-3'>
           <Field label='Rows' htmlFor='rows'><SizeSelect id='rows' value={rows} onChange={setRows} /></Field>
           <Field label='Columns' htmlFor='cols'><SizeSelect id='cols' value={cols} onChange={setCols} /></Field>
@@ -36,12 +36,9 @@ function MosaicMaker() {
             options={[{ value: 0, label: 'Edit' }, { value: 1, label: 'Assemble' }]}
           />
         </Field>
-        <p className='text-sm text-moss-700'>
-          Click a cell to choose its tile. Double-click to clear it.
-        </p>
       </Panel>
 
-      <Panel title='Share'>
+      <Panel title='Import & export' symbol='↗'>
         <div className='flex gap-2'>
           <button className='btn flex-1' onClick={() => { setImportSignal(!importSignal); setExportSignal(false); }}>
             Import
@@ -59,8 +56,22 @@ function MosaicMaker() {
 
   return (
     <BoardLayout
-      title='Mosaic Maker'
-      subtitle='Build a knot mosaic tile by tile, up to 20 × 20.'
+      boardTitle={assembleSignal === 0 ? 'Build your diagram' : 'Assembled diagram'}
+      badge={`${rows} × ${cols} mosaic`}
+      help={<>
+        <section className='ui-card'>
+          <h2 className='ui-panel-title'><span aria-hidden='true'>ⓘ</span>How to build</h2>
+          <ol className='ui-steps'>
+            {['Choose your grid size and use Edit mode to place tiles.', 'Select a cell, then choose a tile from the library. Double-click a cell to clear it.', 'Switch to Assemble to view the strands together without gaps.'].map((step, index) =>
+              <li key={step}><span>{index + 1}</span><p>{step}</p></li>)}
+          </ol>
+          <p className='ui-note'>Match strand endpoints along neighboring tile edges to form a closed diagram.</p>
+        </section>
+        <section className='ui-card'>
+          <h2 className='ui-panel-title'><span aria-hidden='true'>↗</span>Take it to the game</h2>
+          <p className='ui-note'>Export your mosaic, then use Load custom board in the Knotting–Unknotting Game. Tile 11 represents an unresolved crossing.</p>
+        </section>
+      </>}
       board={
         <KnotGrid rows={rows} cols={cols} resetSignal={resetSignal} assembleSignal={assembleSignal}
                   setCols={setCols} setRows={setRows} importSignal={importSignal} exportSignal={exportSignal} />

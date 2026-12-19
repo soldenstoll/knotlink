@@ -168,7 +168,7 @@ function KnotGrid({ rows, cols, resetSignal, assembleSignal,
       {showSelection && 
         <div onClick={() => {setShowSelection(false)}} className='mt-4'>
           <p>Select a tile:</p>
-          <div className="grid p-4 border rounded-lg bg-sage-100"
+          <div className="grid p-4 tile-library"
                role="grid"
                style={{
                  '--cell': 'min(4rem, calc((100cqw - 2rem - 2px) / 5))',
@@ -210,7 +210,7 @@ function KnotGrid({ rows, cols, resetSignal, assembleSignal,
             </div>
         </div>}
         {!showSelection && 
-        <div className='h-[266px]'></div>}
+        <p className='editor-hint'>{assembleSignal === 0 ? 'Select a cell to open the tile library.' : 'Switch to Edit to make changes to your mosaic.'}</p>}
     </div>
   )
 }

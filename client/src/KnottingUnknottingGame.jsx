@@ -168,9 +168,9 @@ function KnottingUnknottingGame() {
     const status = gameOver ? (winner ? `${playerName(winner)} wins!` : "All crossings resolved")
         : gameBegan ? `${playerName(currentPlayer)}’s turn` : "Start game to play";
     const caption = gameOver ? "The final diagram decides the winner."
-        : !gameBegan ? "Choose who goes first, then start your game."
+        : !gameBegan ? "Choose who goes first, then start your game"
         : pendingMove ? `${position(pendingMove)} selected. Submit to confirm your resolution.`
-        : "Select a highlighted crossing, then choose over or under.";
+        : "Select a highlighted crossing, then choose over or under";
 
     return <main className="knot-match">
         {error && <div className="match-error" role="alert">{error}</div>}
@@ -220,10 +220,10 @@ function KnottingUnknottingGame() {
                         <button className="match-button" onClick={resetGame} disabled={loading}>{gameOver ? "Play again" : "Reset game"}</button>
                     </>}
                 </div>
-                <div className="match-objectives">
+                {gameBegan && <div className="match-objectives">
                     <p><strong>Knotter</strong>Keep the final diagram knotted</p>
                     <p><strong>Unknotter</strong>Make the final diagram the unknot</p>
-                </div>
+                </div>}
             </aside>
 
             <section className="match-card match-board" aria-label="Game board">

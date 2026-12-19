@@ -9,7 +9,7 @@ function Header({ refFunc }) {
     const navigate = useNavigate();
 
     return (
-        <header className='w-full sticky top-0 z-50 bg-cream-50/95 backdrop-blur border-b border-sage-200 shadow-sm'>
+        <header className='site-header w-full sticky top-0 z-50 border-b shadow-sm'>
             <div className='max-w-6xl mx-auto flex flex-wrap items-center gap-x-6 gap-y-1 px-4 py-2'>
                 <button
                     className='flex items-center gap-3 !border-0 !p-0 bg-transparent hover:!bg-transparent cursor-pointer'
@@ -17,7 +17,7 @@ function Header({ refFunc }) {
                     aria-label='Knot Games home'
                 >
                     <span className='bg-[url(/images/trefoil.jpg)] bg-cover bg-center w-11 h-11 rounded-full border-2 border-moss-600'></span>
-                    <span className='font-display text-3xl font-semibold text-forest-900'>Knot Games</span>
+                    <span className='font-sans text-2xl font-semibold tracking-tight text-forest-900'>Knot Games</span>
                 </button>
 
                 <nav className='flex flex-wrap gap-2 sm:ml-auto'>
