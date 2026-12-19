@@ -1,70 +1,71 @@
-import React, { useState, useEffect } from "react";
+import { useRef, useState, useEffect } from "react";
 import KnotInput from "./components/KnotInput";
 import GameGrid from "./components/GameGrid";
-import BoardLayout, { Panel, Field, Segmented } from "./components/BoardLayout";
 import GameAPI from "./services/api";
 import "./components/GameStyles.css";
 
 const DEFAULT_BOARD = [0, 2, 5, 5, 1, 2, 11, 5, 1, 6, 6, 6, 2, 11, 4, 6, 3, 11, 4, 0, 3, 5, 4, 0, 0];
+const playerName = player => player === "knotter" ? "Knotter" : "Unknotter";
+const position = move => `R${move.row + 1} · C${move.col + 1}`;
 
-function Pill({ label, value, tone = "sage" }) {
-    const tones = {
-        sage: "bg-sage-100 border-sage-200 text-forest-900",
-        honey: "bg-honey-100 border-honey-400 text-forest-900",
-    };
-    return (
-        <div className={`flex flex-col items-center px-4 py-1.5 rounded-2xl border ${tones[tone]}`}>
-            <span className="text-xs text-moss-700">{label}</span>
-            <span className="font-semibold">{value}</span>
+function PanelTitle({ symbol, children }) {
+    return <h2 className="match-panel-title"><span aria-hidden="true">{symbol}</span>{children}</h2>;
+}
+
+function CustomBoardDialog({ onClose, onLoad }) {
+    const dialog = useRef(null);
+    useEffect(() => {
+        dialog.current.showModal();
+    }, []);
+    return <dialog ref={dialog} className="match-dialog" aria-labelledby="custom-board-title" onCancel={onClose}>
+        <div className="match-dialog-heading">
+            <h2 id="custom-board-title">Load a custom board</h2>
+            <button className="match-button" aria-label="Close custom board" onClick={onClose}>×</button>
         </div>
-    );
+        <p>Paste a rectangular array of tile numbers. Use -1 or 11 for unresolved crossings.</p>
+        <KnotInput setter={onLoad} />
+        <button className="match-button" onClick={onClose}>Cancel</button>
+    </dialog>;
 }
 
 function KnottingUnknottingGame() {
-    // Game state
     const [gameId, setGameId] = useState(null);
     const [rows, setRows] = useState(5);
     const [cols, setCols] = useState(5);
     const [board, setBoard] = useState(DEFAULT_BOARD);
-    const [firstMove, setFirstMove] = useState(0);
-    const [currMove, setCurrMove] = useState(0);
-    const [remainingTerms, setRemainingTerms] = useState(board.filter(item => item === 11).length);
+    const [firstPlayer, setFirstPlayer] = useState("unknotter");
+    const [currentPlayer, setCurrentPlayer] = useState("unknotter");
     const [pendingMove, setPendingMove] = useState(null);
-    const [boardBeforeMove, setBoardBeforeMove] = useState(null);
-
-    // UI state
+    const [history, setHistory] = useState([]);
     const [loadBoard, setLoadBoard] = useState(false);
-    const [gameBegan, setGameBegan] = useState(false);
     const [gameOver, setGameOver] = useState(false);
-    const [winner, setWinner] = useState(null);
     const [classification, setClassification] = useState(null);
+    const [winner, setWinner] = useState(null);
     const [loading, setLoading] = useState(false);
     const [error, setError] = useState(null);
-    const [message, setMessage] = useState("");
+    const customTrigger = useRef(null);
+    const gameBegan = Boolean(gameId);
+    const remaining = board.filter(tile => tile === 11).length;
 
-    const flattenBoard = (board2D) => board2D.flat();
-
-    const wrappedSetter = (_board, _rows, _cols) => {
-        setBoard(_board);
-        setRows(_rows);
-        setCols(_cols);
-        setLoadBoard(false);
+    const classify = async id => {
+        const result = await GameAPI.classifyBoard(id);
+        setClassification(result.classification);
+        setWinner(result.winner);
     };
 
     const startGame = async () => {
         setLoading(true);
         setError(null);
         try {
-            const backendBoard = board.map(tile => tile === 11 ? -1 : tile);
-            const board2D = [];
-            for (let i = 0; i < rows; i++) {
-                board2D.push(backendBoard.slice(i * cols, (i + 1) * cols));
-            }
-            const startingPlayer = firstMove === 0 ? "unknotter" : "knotter";
-            const response = await GameAPI.createGame(board2D, startingPlayer);
+            const board2D = Array.from({ length: rows }, (_, row) =>
+                board.slice(row * cols, (row + 1) * cols).map(tile => tile === 11 ? -1 : tile));
+            const response = await GameAPI.createGame(board2D, firstPlayer);
             setGameId(response.game_id);
-            setGameBegan(true);
-            setMessage("Game started!");
+            setCurrentPlayer(response.status.current_player);
+            setHistory([]);
+            setPendingMove(null);
+            setGameOver(response.status.game_over);
+            if (response.status.game_over) await classify(response.game_id);
         } catch (err) {
             setError(`Failed to start game: ${err.message}`);
         } finally {
@@ -72,213 +73,148 @@ function KnottingUnknottingGame() {
         }
     };
 
-    const doOnSubmitClick = async () => {
-        if (!gameId || !pendingMove) {
-            setError("No move to submit. Please select a crossing first.");
-            return;
-        }
+    const submitMove = async () => {
+        if (!gameId || !pendingMove || loading) return;
         setLoading(true);
         setError(null);
         try {
-            const status = await GameAPI.getGameStatus(gameId);
-            const newBoard = flattenBoard(status.board).map(tile => tile === -1 ? 11 : tile);
-            setBoard(newBoard);
-            setRemainingTerms(status.unresolved_count);
-            setCurrMove((currMove + 1) % 2);
+            const response = await GameAPI.makeMove(gameId, pendingMove.row, pendingMove.col, pendingMove.tileValue);
+            if (!response.success) throw new Error(response.message || "Move failed");
+            const status = response.status;
+            setBoard(status.board.flat().map(tile => tile === -1 ? 11 : tile));
+            setHistory(previous => [...previous, { ...pendingMove, player: currentPlayer }]);
+            setCurrentPlayer(status.current_player);
             setPendingMove(null);
-            setBoardBeforeMove(null);
-            if (status.game_over && status.unresolved_count === 0) {
-                await classifyAndDetermineWinner();
-            } else {
-                setMessage(`Move accepted. Next player: ${status.current_player}`);
-            }
+            setGameOver(status.game_over);
+            if (status.game_over) await classify(gameId);
         } catch (err) {
-            setError(`Failed to get game status: ${err.message}`);
-        } finally {
-            setLoading(false);
-        }
-    };
-
-    const undoMove = async () => {
-        if (!boardBeforeMove || !pendingMove) return;
-        setLoading(true);
-        setError(null);
-        try {
-            await GameAPI.undoMove(gameId, pendingMove.row, pendingMove.col);
-            setBoard(boardBeforeMove);
-            setBoardBeforeMove(null);
-            setPendingMove(null);
-            setMessage("");
-        } catch (err) {
-            setError(`Failed to undo: ${err.message}`);
-        } finally {
-            setLoading(false);
-        }
-    };
-
-    const classifyAndDetermineWinner = async () => {
-        if (!gameId) return;
-        setLoading(true);
-        setError(null);
-        try {
-            const result = await GameAPI.classifyBoard(gameId);
-            setClassification(result.classification);
-            setWinner(result.winner);
-            setGameOver(true);
-            const winnerName = result.winner === "knotter" ? "Knotter" : "Unknotter";
-            const knotType = result.classification.is_unknot ? "an unknot" : "a knot";
-            setMessage(`Game Over! The result is ${knotType}. ${winnerName} wins!`);
-        } catch (err) {
-            setError(`Failed to classify board: ${err.message}`);
+            setError(`Failed to submit move: ${err.message}`);
         } finally {
             setLoading(false);
         }
     };
 
     const resetGame = async () => {
-        if (gameId) {
-            try { await GameAPI.deleteGame(gameId); }
-            catch (err) { console.error("Failed to delete game:", err); }
-        }
-        setGameId(null);
-        setGameBegan(false);
-        setGameOver(false);
-        setWinner(null);
-        setClassification(null);
+        setLoading(true);
         setError(null);
-        setMessage("");
-        setPendingMove(null);
-        setBoardBeforeMove(null);
-        setRows(5);
-        setCols(5);
-        setBoard(DEFAULT_BOARD);
-        setRemainingTerms(3);
+        try {
+            if (gameId) await GameAPI.deleteGame(gameId);
+            setGameId(null);
+            setGameOver(false);
+            setWinner(null);
+            setClassification(null);
+            setPendingMove(null);
+            setHistory([]);
+            setRows(5);
+            setCols(5);
+            setBoard(DEFAULT_BOARD);
+        } catch (err) {
+            setError(`Failed to reset game: ${err.message}`);
+        } finally {
+            setLoading(false);
+        }
     };
 
-    useEffect(() => {
-        setRemainingTerms(board.filter(item => item === 11).length);
-    }, [board]);
+    const closeCustom = () => {
+        setLoadBoard(false);
+        requestAnimationFrame(() => customTrigger.current?.focus());
+    };
 
-    const turnName = currMove === 0 ? "Unknotter" : "Knotter";
+    const loadCustomBoard = (cells, nextRows, nextCols) => {
+        if (!Number.isInteger(nextRows) || !Number.isInteger(nextCols) || nextRows < 1 || nextCols < 1 || cells.length !== nextRows * nextCols) {
+            setError("Use a nonempty rectangular array of tile numbers.");
+            return;
+        }
+        setBoard(cells);
+        setRows(nextRows);
+        setCols(nextCols);
+        setPendingMove(null);
+        setError(null);
+        closeCustom();
+    };
 
-    const alerts = (
-        <>
-            {error && (
-                <div className="game-alert game-alert-error !w-full" role="alert">
-                    <strong>Error: </strong><span>{error}</span>
+    const status = gameOver ? (winner ? `${playerName(winner)} wins!` : "All crossings resolved")
+        : gameBegan ? `${playerName(currentPlayer)}’s turn` : "Start game to play";
+    const caption = gameOver ? "The final diagram decides the winner."
+        : !gameBegan ? "Choose who goes first, then start your game."
+        : pendingMove ? `${position(pendingMove)} selected. Submit to confirm your resolution.`
+        : "Select a highlighted crossing, then choose over or under.";
+
+    return <main className="knot-match">
+        {error && <div className="match-error" role="alert">{error}</div>}
+        <div className="match-layout">
+            <aside className="match-card match-setup" aria-label="Game setup">
+                <PanelTitle symbol="☷">Game setup</PanelTitle>
+                <div className="match-section">
+                    <span className="match-label">{gameBegan ? "Current diagram" : "Starting diagram"}</span>
+                    <div className="match-board-details"><strong>{rows} × {cols} mosaic</strong><span>{remaining} unresolved crossings</span></div>
                 </div>
-            )}
-            {message && !error && <div className="game-alert game-alert-info !w-full">{message}</div>}
-        </>
-    );
-
-    const panel = (
-        <>
-            {alerts}
-
-            {/* Phase 1: setup */}
-            {!gameBegan && (
-                <Panel title="New game">
-                    <Field label="Who moves first?">
-                        <Segmented
-                            label="First move"
-                            value={firstMove}
-                            onChange={(v) => { setFirstMove(v); setCurrMove(v); }}
-                            options={[{ value: 0, label: "Unknotter" }, { value: 1, label: "Knotter" }]}
-                        />
-                    </Field>
-                    <button onClick={startGame} disabled={loading}
-                            className="game-btn-primary game-btn-green game-btn-large w-full">
-                        {loading ? "Starting..." : "Start game"}
-                    </button>
-                    <button onClick={() => setLoadBoard(true)} className="btn w-full">
-                        Load custom board
-                    </button>
-                </Panel>
-            )}
-
-            {/* Phase 2: playing */}
-            {gameBegan && !gameOver && (
-                <Panel title="Your move">
-                    <div className="grid grid-cols-2 gap-3">
-                        <Pill label="Current move" value={turnName} tone={currMove === 0 ? "sage" : "honey"} />
-                        <Pill label="Crossings left" value={remainingTerms} />
+                <fieldset className="match-section" disabled={gameBegan || loading}>
+                    <legend className="match-label">Who goes first?</legend>
+                    <div className="match-choices">
+                        {["unknotter", "knotter"].map(player => <button key={player} type="button" aria-pressed={firstPlayer === player}
+                            onClick={() => setFirstPlayer(player)}>{playerName(player)}</button>)}
                     </div>
-                    <p className="text-sm text-moss-700">
-                        {pendingMove
-                            ? "Move selected. Press Submit move to confirm."
-                            : "Pick a highlighted cell on the board to resolve its crossing."}
-                    </p>
-                    <button onClick={doOnSubmitClick} disabled={loading || !pendingMove}
-                            className="game-btn-primary game-btn-blue w-full">
-                        {loading ? "Processing..." : "Submit move"}
-                    </button>
-                    <button onClick={undoMove} disabled={loading || !pendingMove}
-                            className="game-btn-primary game-btn-red w-full">
-                        Undo
-                    </button>
-                </Panel>
-            )}
-
-            {/* Phase 3: finished */}
-            {gameOver && (
-                <Panel title="Game over">
-                    <div className="game-over-panel !w-full !p-4">
-                        <p>Winner</p>
-                        <h2 className="!mb-1">{winner === "knotter" ? "Knotter" : "Unknotter"}</h2>
-                        <p className="font-semibold">Result: {classification?.is_unknot ? "Unknot" : "Knot"}</p>
-                        {classification && (
-                            <p className="text-sm text-moss-700">
-                                {classification.reason} &middot; {classification.num_crossings} crossings
-                            </p>
-                        )}
-                    </div>
-                    <button onClick={resetGame} className="game-btn-primary game-btn-blue game-btn-large w-full">
-                        Play again
-                    </button>
-                </Panel>
-            )}
-        </>
-    );
-
-    return (
-        <>
-            <BoardLayout
-                title="Knotting–Unknotting Game"
-                subtitle="Take turns resolving crossings. Knotter wants a knot; Unknotter wants the unknot."
-                board={
-                    <GameGrid
-                        rows={rows}
-                        cols={cols}
-                        board={[...board]}
-                        canMove={gameBegan && !gameOver}
-                        setter={wrappedSetter}
-                        gameId={gameId}
-                        pendingMove={pendingMove}
-                        setPendingMove={setPendingMove}
-                        setBoardBeforeMove={setBoardBeforeMove}
-                    />
-                }
-                panel={panel}
-            />
-
-            {loadBoard && (
-                <div className="fixed inset-0 z-[60] flex items-center justify-center bg-forest-900/50 p-4"
-                     onClick={() => setLoadBoard(false)}>
-                    <div role="dialog" aria-modal="true" aria-label="Load a custom board"
-                         className="bg-cream-50 rounded-2xl border border-sage-200 shadow-xl p-6 w-full max-w-xl flex flex-col items-center gap-3"
-                         onClick={(e) => e.stopPropagation()}>
-                        <h2 className="text-xl font-semibold self-start">Load a custom board</h2>
-                        <p className="text-sm text-moss-700 self-start">
-                            Paste rows of tile numbers, like [[0, 2, 1], [2, 11, 1], ...]. Use -1 or 11 for unresolved crossings.
-                        </p>
-                        <KnotInput setter={wrappedSetter} />
-                        <button className="btn" onClick={() => setLoadBoard(false)}>Cancel</button>
-                    </div>
+                </fieldset>
+                <div className="match-section match-setup-actions">
+                    {!gameBegan ? <>
+                        <button className="match-button match-primary" onClick={startGame} disabled={loading}>{loading ? "Starting…" : "▷ Start game"}</button>
+                        <button ref={customTrigger} className="match-button" onClick={() => setLoadBoard(true)} disabled={loading}>Load custom board</button>
+                    </> : <>
+                        <span className="match-session"><span />{gameOver ? "Match complete" : "Local two-player match"}</span>
+                        <button className="match-button" onClick={resetGame} disabled={loading}>{gameOver ? "Play again" : "Reset game"}</button>
+                    </>}
                 </div>
-            )}
-        </>
-    );
+                <div className="match-objectives">
+                    <p><strong>Knotter</strong>Keep the final diagram knotted</p>
+                    <p><strong>Unknotter</strong>Make the final diagram the unknot</p>
+                </div>
+            </aside>
+
+            <section className="match-card match-board" aria-label="Game board">
+                <div className="match-board-heading">
+                    <div role="status"><span className="match-label">{gameOver ? "Final diagram" : gameBegan ? `Move ${history.length + 1}` : "Initial board"}</span><h2>{status}</h2></div>
+                    <span className="match-count"><strong>{remaining}</strong> unresolved</span>
+                </div>
+                <GameGrid key={`${gameId ?? "setup"}-${rows}-${cols}`} rows={rows} cols={cols} board={board} canMove={gameBegan && !gameOver && !loading}
+                    pendingMove={pendingMove} setPendingMove={setPendingMove} />
+                <p className="match-caption" aria-live="polite">{loading && gameOver ? "Classifying the final diagram…" : caption}</p>
+                {gameOver ? <div className="match-result" role="status">
+                    {classification ? <><strong>Result: {classification.is_unknot ? "Unknot" : "Knot"}</strong><p>{classification.reason}</p></>
+                        : <><p>{loading ? "Checking the knot…" : "The result is not available yet."}</p><button className="match-button" disabled={loading} onClick={async () => {
+                            setLoading(true);
+                            setError(null);
+                            try { await classify(gameId); } catch (err) { setError(`Failed to classify board: ${err.message}`); } finally { setLoading(false); }
+                        }}>Retry classification</button></>}
+                </div> : <div className="match-board-actions">
+                    <button className="match-button match-primary" onClick={submitMove} disabled={!pendingMove || loading}>✓ Submit move</button>
+                    <button className="match-button" onClick={() => setPendingMove(null)} disabled={!pendingMove || loading}>↶ Undo selection</button>
+                </div>}
+            </section>
+
+            <div className="match-sidebar">
+                <aside className="match-card" aria-label="Move history">
+                    <div className="match-history-heading"><PanelTitle symbol="↶">Move history</PanelTitle><span className="match-history-count">{String(history.length).padStart(2, "0")}</span></div>
+                    {history.length ? <ol className="match-history">
+                        {history.map((move, index) => <li key={index}>
+                            <span className="match-move-number">{String(index + 1).padStart(2, "0")}</span>
+                            <div><strong>{playerName(move.player)}</strong><span>{move.tileValue === 9 ? "Vertical under" : "Vertical over"} · {position(move)}</span></div>
+                            <img src={`/images/T_${move.tileValue}.PNG`} alt="" />
+                        </li>)}
+                    </ol> : <div className="match-history-empty"><span aria-hidden="true">⌁</span><strong>No moves yet</strong><p>Each confirmed crossing<br />will appear here</p></div>}
+                </aside>
+                <aside className="match-card" aria-label="How to play">
+                    <PanelTitle symbol="ⓘ">How to play</PanelTitle>
+                    <ol className="match-instructions">
+                        {["Select an unresolved, highlighted crossing on the diagram.", "Choose whether the vertical strand passes over or under the horizontal strand. Submit your move, then swap turns.", "Resolve every crossing. Knotter wins if the result is a knot; Unknotter wins if it is the unknot."].map((text, i) =>
+                            <li key={i}><span>{i + 1}</span><p>{text}</p></li>)}
+                    </ol>
+                    <p className="match-rule-note">Both players can choose either resolution on any turn.</p>
+                </aside>
+            </div>
+        </div>
+        {loadBoard && <CustomBoardDialog onClose={closeCustom} onLoad={loadCustomBoard} />}
+    </main>;
 }
 
 export default KnottingUnknottingGame;
